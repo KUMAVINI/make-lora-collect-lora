@@ -3,6 +3,7 @@ import subprocess
 import sys
 from project import ROOT, LOCAL, read, save
 from prepare_image import prepare
+from shortcut import create_shortcut
 
 
 def run(*args):
@@ -45,6 +46,11 @@ def main():
             overrides.pop(key, None)
             save(config, overrides)
         print(key, "OK")
+    try:
+        create_shortcut()
+    except (OSError, subprocess.CalledProcessError) as exc:
+        print(f"Training environment installed. Desktop shortcut failed ({exc}).")
+        print("Run start.cmd or retry with python shortcut.py.")
 
 
 if __name__ == "__main__":

@@ -12,6 +12,7 @@
 !/train.py
 !/test_train.py
 !/install.py
+!/shortcut.py
 !/prepare_image.py
 !/install.cmd
 !/start.cmd

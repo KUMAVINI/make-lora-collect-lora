@@ -23,8 +23,10 @@ Windows에서 로컬 모델과 데이터로 LoRA를 학습하는 데스크톱 �
 
 1. Windows x64에 NVIDIA 드라이버와 Python 3.12 이상을 준비하세요. Python 설치 시 Tcl/Tk와 PATH 옵션을 포함하세요.
 2. `install.cmd`에서 1은 LLM, 2는 이미지, 3은 두 환경을 설치합니다. 최초 설치 시 인터넷이 필요합니다. 프로젝트 안에 uv와 Python 3.12 환경을 만들고 CUDA용 PyTorch를 설치합니다. 이미지 모드는 [SDXL](https://huggingface.co/stabilityai/stable-diffusion-xl-base-1.0)과 [SD 1.5](https://huggingface.co/stable-diffusion-v1-5/stable-diffusion-v1-5)의 설정과 토크나이저를 받습니다.
-3. `start.cmd`를 실행하고 모드와 기본 모델, 데이터 경로를 선택하세요. 모델 가중치는 직접 준비합니다. 학습 중 Hugging Face는 오프라인으로 동작합니다.
+3. 설치가 끝나면 현재 사용자의 Windows 바탕화면에 **MLCL** 바로가기가 생성됩니다. 바로가기 또는 `start.cmd`를 실행하고 모드와 기본 모델, 데이터 경로를 선택하세요. 모델 가중치는 직접 준비합니다. 학습 중 Hugging Face는 오프라인으로 동작합니다.
 4. 처음에는 최대 스텝을 1로 설정해 저장까지 확인하세요. 전체 학습은 최대 스텝을 0으로 바꿔 새 작업을 시작합니다. 설정 확인은 입력 경로와 값만 검사합니다. 실제 VRAM 사용량은 모델과 학습 설정에 따라 달라집니다.
+
+설치 폴더는 프로그램 실행에 필요합니다. 폴더를 옮겼거나 바로가기를 삭제했다면 MLCL 폴더에서 `python shortcut.py`를 실행해 다시 만들 수 있습니다. Windows에서 바로가기 생성이 차단되면 `start.cmd`로 실행하세요.
 
 ## 데이터 준비
 

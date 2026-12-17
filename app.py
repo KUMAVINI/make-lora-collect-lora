@@ -20,6 +20,11 @@ class App(tk.Tk):
     def __init__(self):
         super().__init__()
         self.title("MLCL   /   Make LoRA · Collect LoRA")
+        if os.name == "nt" and (LOCAL / "mlcl.ico").is_file():
+            try:
+                self.iconbitmap(default=str(LOCAL / "mlcl.ico"))
+            except tk.TclError:
+                pass
         self.configure(bg=BG)
         self.geometry("1120x820")
         self.minsize(870, 620)
