@@ -1,17 +1,30 @@
 """MLCL desktop application. Uses only Python's standard library."""
 
+import math
 import os
 import queue
 import subprocess
 import threading
 import tkinter as tk
 from datetime import datetime
+from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 
 import i18n
 import models
 from i18n import tr
-from project import DEFAULTS, LOCAL, MODES, ROOT, RUNS, engine, read, save, validate
+from project import (
+    DEFAULTS,
+    LOCAL,
+    MODES,
+    ROOT,
+    RUNS,
+    engine,
+    files,
+    read,
+    save,
+    validate,
+)
 
 BG, PANEL, INK, DIM, MINT, FIELD = "#10151e", "#192230", "#edf3fa", "#abbad0", "#75e0c0", "#0e1723"
 SETTINGS = LOCAL / "settings.json"
@@ -27,18 +40,24 @@ class App(tk.Tk):
             except tk.TclError:
                 pass
         self.configure(bg=BG)
-        self.geometry("1120x820")
+        self.geometry(
+            f"{min(1120, self.winfo_screenwidth() - 30)}x{min(820, self.winfo_screenheight() - 90)}"
+        )
         self.minsize(870, 620)
         self.settings = read(SETTINGS) if SETTINGS.exists() else {}
         i18n.select(self.settings.get("language"))
         self.advanced = self.settings.get("advanced", False)
         self.hardware = models.gpu()
         self.model_size = 0
+        self.guides = self.settings.setdefault("guides", {})
+        self.data_count = None
+        self.scan_id = 0
         self.mode = "llm"
         self.vars = {
             k: (tk.BooleanVar() if isinstance(v, bool) else tk.StringVar()) for k, v in DEFAULTS.items()
         }
         self.messages = queue.Queue()
+        self.vars["data"].trace_add("write", self.schedule_scan)
         self.job = None
         self.active = False
         self.status = "ready"
@@ -107,7 +126,7 @@ class App(tk.Tk):
             btn.grid(row=0, column=i, sticky="ew", padx=4)
             self.tabs[key] = btn
         body = tk.Frame(self, bg=BG)
-        body.pack(fill="both", expand=True, padx=24, pady=(14, 20))
+        body.pack(fill="both", expand=True, padx=24, pady=(10, 12))
         body.columnconfigure(0, weight=58, uniform="cols")
         body.columnconfigure(1, weight=42, uniform="cols")
         body.rowconfigure(0, weight=1)
@@ -116,24 +135,23 @@ class App(tk.Tk):
         right = tk.Frame(body, bg=PANEL, padx=18, pady=16)
         right.grid(row=0, column=1, sticky="nsew", padx=(7, 0))
         bar = tk.Frame(form, bg=PANEL)
-        bar.pack(side="bottom", fill="x", padx=18, pady=14)
+        bar.pack(side="bottom", fill="x", padx=18, pady=9)
         self.check_btn = self.button(bar, tr("check"), self.check)
         self.check_btn.pack(side="left")
         self.start_btn = self.button(bar, tr("start") + "   →", self.start, True)
         self.start_btn.pack(side="left", expand=True, fill="x", padx=(9, 0))
         self.scroll = tk.Canvas(form, bg=PANEL, highlightthickness=0, width=1, height=1)
-        sb = ttk.Scrollbar(form, command=self.scroll.yview)
-        sb.pack(side="right", fill="y")
-        self.scroll.configure(yscrollcommand=sb.set)
         self.scroll.pack(fill="both", expand=True)
-        left = tk.Frame(self.scroll, bg=PANEL, padx=16, pady=12)
+        self.bind("<Next>", lambda e: self.scroll.yview_scroll(1, "pages"))
+        self.bind("<Prior>", lambda e: self.scroll.yview_scroll(-1, "pages"))
+        left = tk.Frame(self.scroll, bg=PANEL, padx=16, pady=7)
         window = self.scroll.create_window(0, 0, window=left, anchor="nw")
         left.bind("<Configure>", lambda e: self.scroll.configure(scrollregion=self.scroll.bbox("all")))
         self.scroll.bind("<Configure>", lambda e: self.scroll.itemconfigure(window, width=e.width))
 
         def section(n, title):
             row = tk.Frame(left, bg=PANEL)
-            row.pack(fill="x", pady=(6, 6))
+            row.pack(fill="x", pady=(3, 3))
             self.label(row, "  " + n + "  ", 10, MINT, True).pack(side="left")
             row.winfo_children()[0].config(bg="#224039", pady=3)
             self.label(row, "  " + title, 12, INK, True).pack(side="left")
@@ -161,14 +179,14 @@ class App(tk.Tk):
                 for cfg in downloaded:
                     menu.add_command(label=cfg.parent.name, command=lambda d=cfg.parent: self.choose(str(d)))
                 select.configure(menu=menu)
-                select.pack(anchor="e")
+                select.pack(in_=first, side="right")
         self.model_info = self.label(left, "", 9, DIM)
-        self.model_info.pack(fill="x", pady=(2, 6))
-        tk.Frame(left, bg="#304055", height=1).pack(fill="x", pady=6)
+        self.model_info.pack(fill="x", pady=(1, 2))
+        tk.Frame(left, bg="#304055", height=1).pack(fill="x", pady=3)
         section("02", tr("source"))
         self.row(left, tr("data"), "data", True)
         self.hint = self.label(left, "", 9, DIM)
-        self.hint.pack(fill="x", pady=3)
+        self.hint.pack(fill="x", pady=1)
         self.special = tk.Frame(left, bg=PANEL)
         self.special.pack(fill="x")
         self.nf = tk.Checkbutton(
@@ -183,7 +201,7 @@ class App(tk.Tk):
         )
         self.cap = self.row(self.special, tr("caption"), "caption")
         self.aux = self.button(self.special, tr("aux") + "   /   Qwen3 + VAE", self.aux_settings)
-        tk.Frame(left, bg="#304055", height=1).pack(fill="x", pady=12)
+        tk.Frame(left, bg="#304055", height=1).pack(fill="x", pady=5)
         third = section("03", tr("review"))
         self.choices = []
         for advanced, key in [(True, "expert"), (False, "easy")]:
@@ -194,34 +212,72 @@ class App(tk.Tk):
             b.pack(side="right", padx=(3, 0))
             self.choices.append((advanced, b))
         self.row(left, tr("name"), "name")
-        self.hardware_card = tk.Frame(left, bg="#152b30", padx=10, pady=8)
+        self.hardware_card = tk.Frame(right, bg="#152b30", padx=10, pady=8)
         self.hardware_card.pack(fill="x", pady=(5, 2))
         self.gpu_label = self.label(self.hardware_card, "", 10, MINT, True)
-        self.summary = self.label(self.hardware_card, "", 9, INK)
         self.note = self.label(self.hardware_card, "", 9, DIM)
+        self.guide = tk.Frame(left, bg=PANEL)
+        self.options = {}
+        for field, title, labels in [
+            ("strength", "strength", ["light", "normal", "rich"]),
+            ("span", "span", ["probe", "short", "allsteps"]),
+            ("passes", "loops", ["1×", "2×", "3×"]),
+            ("save", "saves", ["last", "25", "100"]),
+        ]:
+            strip = tk.Frame(self.guide, bg=PANEL)
+            strip.pack(fill="x", pady=3)
+            caption = self.label(strip, tr(title), 10, DIM)
+            caption.config(width=13)
+            caption.pack(side="left")
+            buttons = tk.Frame(strip, bg=PANEL)
+            buttons.pack(fill="x", expand=True)
+            self.options[field] = []
+            for i, label in enumerate(labels):
+                text = label if "×" in label else tr("every", label) if label.isdigit() else tr(label)
+                b = self.button(buttons, text, lambda f=field, v=i: self.select_option(f, v))
+                b.config(padx=1, pady=5, font=(self.face, 9))
+                buttons.columnconfigure(i, weight=1, uniform="option")
+                b.grid(row=0, column=i, sticky="ew", padx=2)
+                self.options[field].append(b)
         self.extras = tk.Frame(left, bg=PANEL)
         self.row(self.extras, tr("adapter"), "adapter", True)
-        self.preset_btn = self.button(self.extras, tr("auto"), self.apply_preset)
-        self.preset_btn.pack(anchor="e", pady=3)
         grid = tk.Frame(self.extras, bg=PANEL)
-        grid.pack(fill="x", pady=6)
-        grid.columnconfigure((0, 1, 2), weight=1, uniform="third")
+        grid.pack(fill="x", pady=2)
+        grid.columnconfigure((0, 1, 2, 3), weight=1, uniform="quarter")
         for i, key in enumerate(("rank", "lr", "epochs", "length", "accum", "limit", "interval")):
             box = tk.Frame(grid, bg=PANEL)
-            box.grid(row=i // 3, column=i % 3, sticky="ew", padx=(0, 8), pady=3)
+            box.grid(row=i // 4, column=i % 4, sticky="ew", padx=(0, 8), pady=3)
             lab = self.label(box, tr(key), 9, DIM)
             lab.pack(anchor="w", pady=(0, 3))
             if key == "length":
                 self.length = lab
             self.entry(box, key).pack(fill="x", ipady=5)
-        zero = self.label(grid, tr("zero"), 9, DIM)
+        self.preset_btn = self.button(grid, tr("auto"), self.apply_preset)
+        self.preset_btn.configure(padx=0, pady=5, font=(self.face, 9))
+        self.preset_btn.grid(row=1, column=3, sticky="sew", padx=(0, 8), pady=3)
+        zero = self.label(self.extras, tr("zero"), 9, DIM)
+        zero.pack(fill="x")
         zero.configure(justify="left")
-        zero.grid(row=2, column=1, columnspan=2, sticky="ew", padx=5)
-        grid.bind("<Configure>", lambda e: zero.configure(wraplength=max(100, e.width * 2 // 3 - 18)))
-        for widget in (self.note, self.summary, self.model_info, self.gpu_label, self.hint):
+        zero.bind("<Configure>", lambda e: zero.configure(wraplength=max(100, e.width - 10)))
+        for widget in (self.note, self.model_info, self.gpu_label, self.hint):
             widget.configure(justify="left")
             widget.bind("<Configure>", lambda e, w=widget: w.configure(wraplength=max(100, e.width - 8)))
-        self.label(right, "●   " + tr("progress"), 12, MINT, True).pack(anchor="w")
+        self.plan_frame = tk.Frame(right, bg=PANEL)
+        self.plan_frame.pack(fill="x", pady=6)
+        self.label(self.plan_frame, tr("plan"), 11, MINT, True).pack(anchor="w", pady=3)
+        self.plan_rows = []
+        for k in range(3):
+            w = self.label(self.plan_frame, "", 10, INK, k == 0)
+            w.pack(fill="x", pady=2)
+            w.configure(justify="left")
+            w.bind("<Configure>", lambda e, lab=w: lab.configure(wraplength=max(100, e.width - 6)))
+            self.plan_rows.append(w)
+        self.help = self.label(self.plan_frame, "", 9, DIM)
+        self.help.config(justify="left")
+        self.help.pack(fill="x", pady=5)
+        self.help.bind("<Configure>", lambda e: self.help.config(wraplength=max(100, e.width - 6)))
+        self.progress_title = self.label(right, "●   " + tr("progress"), 12, MINT, True)
+        self.progress_title.pack(anchor="w")
         line = tk.Frame(right, bg=PANEL)
         line.pack(fill="x", pady=(12, 6))
         self.percent = self.label(line, "0%", 20, INK, True)
@@ -230,7 +286,7 @@ class App(tk.Tk):
         self.state.pack(side="left")
         self.progress = ttk.Progressbar(right, maximum=100)
         self.progress.pack(fill="x")
-        stats = tk.Frame(right, bg=PANEL)
+        stats = self.stats = tk.Frame(right, bg=PANEL)
         stats.pack(fill="x", pady=12)
         self.metrics = []
         for i, k in enumerate(("step", "epoch", "loss")):
@@ -244,7 +300,8 @@ class App(tk.Tk):
         self.chart = tk.Canvas(right, height=100, bg=FIELD, highlightthickness=0)
         self.chart.pack(fill="x")
         self.chart.bind("<Configure>", lambda e: self.plot())
-        self.label(right, tr("log"), 10, DIM, True).pack(anchor="w", pady=(14, 6))
+        self.log_title = self.label(right, tr("log"), 10, DIM, True)
+        self.log_title.pack(anchor="w", pady=(7, 4))
         self.stop_btn = self.button(right, tr("stop"), self.stop)
         self.stop_btn.pack(side="bottom", fill="x", pady=(12, 0))
         logs = tk.Frame(right, bg=FIELD)
@@ -262,9 +319,6 @@ class App(tk.Tk):
             pady=10,
             state="disabled",
         )
-        logscroll = ttk.Scrollbar(logs, command=self.log.yview)
-        logscroll.pack(side="right", fill="y")
-        self.log.configure(yscrollcommand=logscroll.set)
         self.log.pack(fill="both", expand=True)
 
     def wheel(self, event):
@@ -314,6 +368,21 @@ class App(tk.Tk):
         canvas.create_oval(x - 3, y - 3, x + 3, y + 3, fill=MINT, outline="")
 
     def render_status(self):
+        show_plan = not self.advanced and not self.active and not self.samples
+        if show_plan:
+            self.chart.pack_forget()
+            self.stats.pack_forget()
+            self.stop_btn.pack_forget()
+            if not self.plan_frame.winfo_manager():
+                self.plan_frame.pack(fill="x", before=self.progress_title, pady=6)
+        else:
+            self.plan_frame.pack_forget()
+            if not self.stats.winfo_manager():
+                self.stats.pack(fill="x", pady=8, before=self.log_title)
+            if not self.stop_btn.winfo_manager():
+                self.stop_btn.pack(side="bottom", fill="x", pady=(8, 0), before=self.log_title)
+            if not self.chart.winfo_manager():
+                self.chart.pack(fill="x", before=self.log_title)
         self.state.config(text=tr(self.status), fg="#ffa69a" if self.status == "failed" else MINT)
         done, total, epoch, loss = self.samples[-1] if self.samples else (0, 1, 0, 0)
         pct = 100 * done / total
@@ -323,6 +392,10 @@ class App(tk.Tk):
         for label, value in zip(self.metrics, values):
             label.config(text=value)
         self.plot()
+        for field, options in self.options.items():
+            disabled = self.active or (field in ("passes", "save") and self.guided()["span"] == 0)
+            for button in options:
+                button.configure(state="disabled" if disabled else "normal")
         self.stop_btn.config(state="normal" if self.active and self.status != "stopping" else "disabled")
         if self.mode == "llm":
             self.hub_btn.config(state="disabled" if self.active else "normal")
@@ -377,7 +450,7 @@ class App(tk.Tk):
 
     def row(self, parent, title, key, browse=False):
         row = tk.Frame(parent, bg=PANEL)
-        row.pack(fill="x", pady=4)
+        row.pack(fill="x", pady=2)
         label = self.label(row, title, 10, DIM)
         label.configure(width=13)
         label.pack(side="left")
@@ -412,6 +485,18 @@ class App(tk.Tk):
             self.entry(row, key).pack(fill="x", padx=8, ipady=5)
         self.button(dialog, tr("close"), dialog.destroy, True).pack(pady=6)
 
+    def initial_dir(self, key):
+        value = self.vars[key].get().strip().strip('"')
+        if value:
+            try:
+                path = Path(value).expanduser().absolute()
+            except (OSError, RuntimeError, ValueError):
+                return None
+            for candidate in (path, *path.parents):
+                if candidate.is_dir():
+                    return str(candidate.resolve())
+        return None
+
     def pick(self, key, is_file):
         if key == "adapter" and is_file:
             self.vars[key].set("")
@@ -423,10 +508,11 @@ class App(tk.Tk):
         )
         if key == "model" and self.mode == "llm":
             mask = "*.safetensors *.json *.gguf *.strata"
+        initial = self.initial_dir(key)
         path = (
-            filedialog.askopenfilename(filetypes=[(tr("supported"), mask)])
+            filedialog.askopenfilename(initialdir=initial, filetypes=[(tr("supported"), mask)])
             if is_file
-            else filedialog.askdirectory()
+            else filedialog.askdirectory(initialdir=initial)
         )
         if path:
             if key == "model":
@@ -471,8 +557,60 @@ class App(tk.Tk):
         self.model_info.configure(text=info, fg=color)
         self.preview()
 
+    def guided(self):
+        return {"strength": 1, "passes": 0, "span": 2, "save": 2} | self.guides.get(self.mode, {})
+
+    def select_option(self, field, value):
+        if self.active:
+            return
+        self.guides.setdefault(self.mode, {})[field] = value
+        if self.samples:
+            self.samples.clear()
+            self.status = "ready"
+            self.render_status()
+        self.preview()
+
+    def schedule_scan(self, *args):
+        self.scan_id += 1
+        ticket = self.scan_id
+        self.data_count = None
+        self.after(220, lambda: self.scan(ticket))
+
+    def scan(self, ticket):
+        if ticket != self.scan_id:
+            return
+        self.preview()
+        cfg = {"data": self.vars["data"].get().strip(), "mode": self.mode}
+        if not cfg["data"] or Path(cfg["data"]).absolute().parent == Path(cfg["data"]).absolute():
+            return
+
+        def worker():
+            try:
+                count = len(files(cfg)) if Path(cfg["data"]).exists() else 0
+            except OSError:
+                count = 0
+            self.messages.put(("count", ticket, count))
+
+        threading.Thread(target=worker, daemon=True).start()
+
     def preset(self):
-        return models.recommend(self.mode, self.hardware[1], self.model_size)
+        cfg = models.recommend(self.mode, self.hardware[1], self.model_size)
+        if self.advanced:
+            return cfg
+        opt = self.guided()
+        if opt["strength"] == 0:
+            cfg["rank"] = max(2, cfg["rank"] // 2)
+            cfg["length"] = (
+                max(128, cfg["length"] // 2) if self.mode == "llm" else max(256, cfg["length"] - 128)
+            )
+        if opt["strength"] == 2:
+            cfg["rank"] *= 2
+        cfg.update(
+            epochs=opt["passes"] + 1, limit=(1, 50, 0)[opt["span"]], interval=(0, 25, 100)[opt["save"]]
+        )
+        if cfg["limit"] == 1:
+            cfg.update(epochs=1, interval=0)
+        return cfg
 
     def apply_preset(self):
         for key, value in self.preset().items():
@@ -492,7 +630,43 @@ class App(tk.Tk):
         )
         if self.mode == "llm":
             preset = "NF4   ·   " + preset
-        self.summary.config(text=preset)
+        opt = self.guided()
+        probe = cfg["limit"] == 1
+        for field, buttons in self.options.items():
+            for i, b in enumerate(buttons):
+                disabled = probe and field in ("passes", "save")
+                selected = (0 if disabled else opt[field]) == i
+                b.config(
+                    bg="#244b47" if selected else "#243043",
+                    fg=MINT if selected else INK,
+                    disabledforeground=DIM,
+                    state="disabled" if disabled or self.active else "normal",
+                )
+        count = self.data_count
+        work = tr("pick_data")
+        if count == 0:
+            work = tr("nofiles")
+        elif count:
+            steps = math.ceil(count / cfg["accum"]) * cfg["epochs"]
+            estimate = (
+                tr("after_tokens")
+                if self.mode == "llm" and not probe
+                else tr("estimate", min(steps, cfg["limit"] or steps))
+            )
+            work = tr("workload", count) + "   ·   " + estimate
+        self.plan_rows[0].config(text=work)
+        self.plan_rows[1].config(text=preset, font=(self.face, 9))
+        self.plan_rows[2].config(
+            text=tr("accum")
+            + " "
+            + str(cfg["accum"])
+            + "   ·   "
+            + tr("outtype")
+            + "   /   "
+            + ("PEFT" if self.mode == "llm" else "safetensors")
+        )
+        tip = tr(("weight", "balance", "detail")[opt["strength"]])
+        self.help.config(text=tr("probe_tip") if probe else tip + " " + tr("repeat_tip"))
         warn = ""
         if total and self.mode == "llm" and self.model_size > total * 2:
             warn = tr("big")
@@ -502,14 +676,13 @@ class App(tk.Tk):
         self.gpu_label.config(
             text=(f"{name}   ·   {tr('vram')} {free:.1f} / {total:.1f} GiB" if total else name)
         )
-        self.note.config(
-            text=warn or ("" if self.advanced else tr("simple_tip")), fg="#ffc887" if warn else DIM
-        )
+        self.note.config(text=warn, fg="#ffc887" if warn else DIM)
 
     def toggle(self):
         if self.active:
             return
         self.advanced = not self.advanced
+        self.scroll.yview_moveto(0)
         self.settings["advanced"] = self.advanced
         self.remember()
         self.refresh()
@@ -700,13 +873,14 @@ class App(tk.Tk):
             selected = advanced == self.advanced
             b.config(bg=MINT if selected else "#293649", fg=BG if selected else INK)
         self.extras.pack_forget()
-        for w in (self.gpu_label, self.summary, self.note):
+        self.guide.pack_forget()
+        for w in (self.gpu_label, self.note):
             w.pack_forget()
         self.gpu_label.pack(fill="x")
         if self.advanced:
             self.extras.pack(fill="x")
         else:
-            self.summary.pack(fill="x", pady=(4, 0))
+            self.guide.pack(fill="x", pady=(4, 0))
         self.note.pack(fill="x")
         self.describe()
         self.render_status()
@@ -787,6 +961,12 @@ class App(tk.Tk):
             if self.messages.empty():
                 break
             event = self.messages.get()
+            if isinstance(event, tuple):
+                _, ticket, count = event
+                if ticket == self.scan_id:
+                    self.data_count = count
+                    self.preview()
+                continue
             if isinstance(event, int):
                 self.active = False
                 self.status = (
@@ -825,7 +1005,9 @@ class App(tk.Tk):
         if self.active:
             return
         RUNS.mkdir(exist_ok=True)
-        filename = filedialog.askopenfilename(initialdir=RUNS, filetypes=[("MLCL", "job.json")])
+        filename = filedialog.askopenfilename(
+            initialdir=self.job if self.job and self.job.is_dir() else RUNS, filetypes=[("MLCL", "job.json")]
+        )
         if not filename:
             return
         try:

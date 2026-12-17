@@ -52,6 +52,29 @@ def test_ui():
                 r.aux_settings()
                 r.update_idletasks()
                 r.grab_current().destroy()
+            for key in ("model", "data", "adapter", "qwen", "vae"):
+                r.vars[key].set(str(Path(td) / "missing" / "sample.txt"))
+                assert Path(r.initial_dir(key)) == Path(td).resolve()
+                r.vars[key].set(td)
+                assert Path(r.initial_dir(key)) == Path(td).resolve()
+            target = Path(td) / "example.txt"
+            target.touch()
+            r.vars["data"].set(str(target))
+            for method, flag in [("askopenfilename", True), ("askdirectory", False)]:
+                with patch.object(app.filedialog, method, return_value="") as picker:
+                    r.pick("data", flag)
+                    assert Path(picker.call_args.kwargs["initialdir"]) == Path(td).resolve()
+            assert {b["text"] for _, b in r.choices} == {"Beginner", "Advanced"}
+            r.select_option("passes", 2)
+            r.select_option("save", 1)
+            r.select_option("span", 0)
+            assert r.preset()["limit"] == 1 and r.preset()["epochs"] == 1 and not r.preset()["interval"]
+            r.select_option("span", 1)
+            assert r.preset()["limit"] == 50 and r.preset()["epochs"] == 3 and r.preset()["interval"] == 25
+            r.select_option("strength", 0)
+            rank = r.preset()["rank"]
+            r.select_option("strength", 2)
+            assert r.preset()["rank"] > rank
             r.active = True
             r.messages.put("STEP 1/3 · epoch 1 · loss 1.25000")
             r.messages.put("STEP 2/3 · epoch 1 · loss 0.80000")
