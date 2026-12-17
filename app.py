@@ -843,7 +843,7 @@ class App(tk.Tk):
             self.switch(mode, initial=True)
             self.job = source.parent
             self.write(tr("restored"))
-        except Exception as error:
+        except (OSError, ValueError, KeyError, TypeError, AttributeError, tk.TclError) as error:
             messagebox.showerror(tr("restore"), str(error))
 
     def results(self):
