@@ -1,5 +1,6 @@
 """ANIMA rectified-flow LoRA training with the pinned sd-scripts model loaders."""
 from pathlib import Path
+from i18n import tr
 import gc
 import sys
 
@@ -42,15 +43,15 @@ def attach(model, rank, adapter):
         state[key + ".lora_up.weight"] = wrapped.up.weight
         state[key + ".alpha"] = torch.tensor(float(rank))
     if not state:
-        raise ValueError("ANIMA 어텐션 레이어를 찾을 수 없습니다.")
+        raise ValueError(tr("attention"))
     if adapter:
         saved = load_file(str(Path(adapter) / "lora.safetensors"))
         if saved.keys() != state.keys():
-            raise ValueError("같은 ANIMA 구조에서 MLCL로 저장한 LoRA가 필요합니다.")
+            raise ValueError(tr("structure"))
         with torch.no_grad():
             for key, tensor in state.items():
                 if tensor.shape != saved[key].shape or (key.endswith(".alpha") and saved[key].item() != rank):
-                    raise ValueError("ANIMA LoRA의 랭크나 크기가 일치하지 않습니다.")
+                    raise ValueError(tr("shape"))
                 tensor.copy_(saved[key])
 
     def export(folder):
@@ -71,7 +72,7 @@ def features(c, stop, device, dtype):
     items = files(c)
     size = c["length"]
     cache = []
-    print("ANIMA · Qwen3 / T5 캡션 인코딩", flush=True)
+    print(tr("encode"), flush=True)
     encoder, tok = anima_utils.load_qwen3_text_encoder(c["qwen"], device=device, dtype=dtype)
     encoder.eval()
     t5 = anima_utils.load_t5_tokenizer()
@@ -104,7 +105,7 @@ def features(c, stop, device, dtype):
             z = z.squeeze(2)
         cache[i].append(z.to(dtype).cpu())
         if i % 10 == 0 or i + 1 == len(items):
-            print(f"ANIMA · 이미지 {i+1}/{len(items)}", flush=True)
+            print(tr("pictures", i+1, len(items)), flush=True)
     return cache
 
 
@@ -114,7 +115,7 @@ def build(c, stop, device, dtype):
     torch.cuda.empty_cache()
     if stop.exists():
         raise InterruptedError
-    print("ANIMA · DiT 로딩", flush=True)
+    print(tr("loading"), flush=True)
     model = anima_utils.load_anima_model(device, c["model"], "torch", False, "cpu", dtype)
     model.to(device=device, dtype=dtype)
     export = attach(model, c["rank"], c.get("adapter"))

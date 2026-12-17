@@ -3,6 +3,9 @@
 !/.gitignore
 !/README.md
 !/app.py
+!/i18n.py
+!/translations.json
+!/test_ui.py
 !/anima.py
 !/test_anima.py
 !/project.py

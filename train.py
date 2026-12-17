@@ -1,4 +1,5 @@
 """Single-GPU local training worker. The GUI and CLI use this same entry point."""
+from i18n import tr
 import gc
 import json
 import math
@@ -33,7 +34,7 @@ def records(path, tok):
             elif row.get("messages"):
                 yield tok.apply_chat_template(row["messages"], tokenize=False), False
             else:
-                raise ValueError(f"{path.name} {number}행에 text 또는 messages가 필요합니다.")
+                raise ValueError(tr("row", path.name, number))
 
 
 def language(c, stop):
@@ -52,12 +53,12 @@ def language(c, stop):
             for i in range(0, len(ids)-1, size-1):
                 blocks.append(torch.tensor(ids[i:i+size], dtype=torch.long))
     if not blocks:
-        raise ValueError("학습할 토큰이 없습니다.")
-    print(f"학습 구간 {len(blocks):,}개", flush=True)
+        raise ValueError(tr("tokens"))
+    print(tr("blocks", f"{len(blocks):,}"), flush=True)
     opts = dict(local_files_only=True, use_safetensors=True, dtype=DTYPE)
     if c["nf4"]:
         if DEVICE != "cuda":
-            raise ValueError("QLoRA는 CUDA가 필요합니다. CPU 사용 시 NF4를 끄세요.")
+            raise ValueError(tr("cuda"))
         opts.update(device_map={"": 0}, quantization_config=tf.BitsAndBytesConfig(
             load_in_4bit=True, bnb_4bit_quant_type="nf4", bnb_4bit_compute_dtype=DTYPE,
             bnb_4bit_use_double_quant=True))
@@ -80,11 +81,11 @@ def language(c, stop):
                if name.split(".")[-1] in ("q_proj", "k_proj", "v_proj", "o_proj", "c_attn")
                and (not multimodal or "language_model" in name)]
     if not targets:
-        raise ValueError("지원되는 언어 모델 어텐션 레이어를 찾을 수 없습니다.")
+        raise ValueError(tr("layers"))
     if c.get("adapter"):
         from peft import PeftModel
         if read(Path(c["adapter"]) / "adapter_config.json")["r"] != c["rank"]:
-            raise ValueError("기존 어댑터 랭크와 일치하지 않습니다.")
+            raise ValueError(tr("ranks"))
         model = PeftModel.from_pretrained(model, c["adapter"], is_trainable=True, local_files_only=True)
     else:
         model = get_peft_model(model, LoraConfig(r=c["rank"], lora_alpha=2*c["rank"],
@@ -156,14 +157,14 @@ def images(c, stop):
                 extra = dict(text_embeds=codes[2].cpu(), time_ids=torch.tensor([crop], dtype=DTYPE))
             cache.append((z.cpu().to(DTYPE), codes[0].cpu(), extra))
             if i == 1 or i % 10 == 0 or i == len(items):
-                print(f"이미지 인코딩 {i}/{len(items)}", flush=True)
+                print(tr("encoding", i, len(items)), flush=True)
     if c.get("adapter"):
         pipe.load_lora_weights(c["adapter"], weight_name="lora.safetensors",
                                adapter_name="default", local_files_only=True)
         for name, param in unet.named_parameters():
             param.requires_grad_(".lora_A." in name or ".lora_B." in name)
         if not any(p.requires_grad for p in unet.parameters()):
-            raise ValueError("UNet LoRA 레이어를 찾을 수 없습니다.")
+            raise ValueError(tr("unet"))
     del encoder, encoders, vae, pipe, codes, x, z
     gc.collect()
     torch.cuda.empty_cache()
@@ -188,7 +189,7 @@ def images(c, stop):
         if scheduler.config.prediction_type == "v_prediction":
             target = scheduler.get_velocity(z, noise, t)
         elif scheduler.config.prediction_type != "epsilon":
-            raise ValueError("지원되지 않는 노이즈 예측 방식입니다.")
+            raise ValueError(tr("noise"))
         pred = unet(noisy, t, encoder_hidden_states=emb.to(DEVICE),
                     added_cond_kwargs={k: v.to(DEVICE) for k,v in extra.items()}).sample
         return torch.nn.functional.mse_loss(pred.float(), target.float())
@@ -207,9 +208,9 @@ def train(path, *, cpu_test=False):
     DEVICE = "cpu" if cpu_test else "cuda"
     if not cpu_test:
         if not torch.cuda.is_available() or torch.cuda.device_count() < 1:
-            raise RuntimeError("CUDA GPU를 찾을 수 없습니다. NVIDIA 드라이버 및 CUDA용 PyTorch 설치를 확인하세요.")
+            raise RuntimeError(tr("driver"))
         free, total = torch.cuda.mem_get_info()
-        print(f"GPU · {torch.cuda.get_device_name(0)} · 여유 VRAM {free / 2**30:.1f}/{total / 2**30:.1f} GiB", flush=True)
+        print(tr("gpu", torch.cuda.get_device_name(0), f"{free / 2**30:.1f}", f"{total / 2**30:.1f}"), flush=True)
         DTYPE = torch.bfloat16 if torch.cuda.is_bf16_supported() else torch.float32
     else:
         DTYPE = torch.float32
@@ -217,9 +218,9 @@ def train(path, *, cpu_test=False):
     stop = root / "STOP"
     torch.manual_seed(42)
     rng = random.Random(42)
-    print(f"{DEVICE} · {DTYPE} · 파일 {count}개", flush=True)
+    print(tr("count", DEVICE, DTYPE, count), flush=True)
     if (root / "final").exists():
-        raise FileExistsError("이미 완료된 작업입니다. 새 작업으로 시작하세요.")
+        raise FileExistsError(tr("exists"))
     if stop.exists():
         raise InterruptedError
     if c["mode"] == "anima":
@@ -230,7 +231,7 @@ def train(path, *, cpu_test=False):
         model, n, loss, export = builder(c, stop)
     params = [p for p in model.parameters() if p.requires_grad]
     if not params or any(p.device.type != DEVICE for p in params):
-        raise RuntimeError("LoRA 학습 가중치가 선택한 장치에 없습니다.")
+        raise RuntimeError(tr("device"))
     print(f"LoRA · {sum(p.numel() for p in params):,} parameters · {params[0].device}", flush=True)
     optimizer = torch.optim.AdamW(params, lr=c["lr"], weight_decay=0)
     steps = math.ceil(n / c["accum"]) * c["epochs"]
@@ -251,7 +252,7 @@ def train(path, *, cpu_test=False):
                 with torch.autocast(DEVICE, dtype=DTYPE, enabled=DTYPE == torch.bfloat16):
                     current = loss(idx) / len(group)
                 if not torch.isfinite(current):
-                    raise ValueError("손실이 유한하지 않습니다. 학습률과 데이터셋을 확인하세요.")
+                    raise ValueError(tr("finite"))
                 current.backward()
                 value += current.item()
             torch.nn.utils.clip_grad_norm_(params, 1., error_if_nonfinite=True)
@@ -270,8 +271,8 @@ if __name__ == "__main__":
     try:
         train(Path(sys.argv[1]).resolve())
     except InterruptedError:
-        print("중지됨", flush=True)
+        print(tr("halt"), flush=True)
         sys.exit(2)
     except torch.cuda.OutOfMemoryError:
-        print("VRAM 부족 · 다른 모델을 내리거나 길이, 해상도 또는 랭크를 줄이세요.", flush=True)
+        print(tr("memory"), flush=True)
         sys.exit(1)

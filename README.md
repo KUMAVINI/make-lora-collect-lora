@@ -1,6 +1,6 @@
 # MLCL · Make LoRA, Collect LoRA
 
-Windows에서 로컬 모델과 데이터로 LoRA를 학습하는 한국어 데스크톱 앱입니다. LLM과 이미지 학습을 별도 Python 환경에서 실행합니다. 학습은 NVIDIA CUDA GPU에서 진행하며 GPU를 찾을 수 없으면 중단합니다.
+Windows에서 로컬 모델과 데이터로 LoRA를 학습하는 데스크톱 앱입니다. LLM과 이미지 학습을 별도 Python 환경에서 실행합니다. 학습은 NVIDIA CUDA GPU에서 진행하며 GPU를 찾을 수 없으면 중단합니다.
 
 | 모드 | 기본 모델 | 학습 대상 | 결과 |
 | --- | --- | --- | --- |
@@ -8,6 +8,16 @@ Windows에서 로컬 모델과 데이터로 LoRA를 학습하는 한국어 데�
 | ANIMA | DiT safetensors + Qwen3 0.6B + Qwen Image VAE | DiT 셀프·크로스 어텐션 | kohya 형식의 lora.safetensors |
 | SDXL | SDXL 기본 구조의 Diffusers 폴더 또는 단일 safetensors | UNet 어텐션 | Diffusers 형식의 lora.safetensors |
 | SD 1.5 | SD 1.5 기본 구조의 Diffusers 폴더 또는 단일 safetensors | UNet 어텐션 | Diffusers 형식의 lora.safetensors |
+
+## 언어와 학습 화면
+
+오른쪽 위 언어 메뉴에서 한국어, English, 简体中文, 日本語를 선택합니다. 선택한 언어는 이 PC에 저장됩니다. 언어를 바꿔도 작성 중인 설정과 진행률이 유지됩니다. 학습 프로세스가 출력하는 메시지는 시작 시 선택한 언어를 따릅니다. 외부 라이브러리 로그는 원문으로 표시합니다.
+
+- **English** · Select English in the top-right menu. Choose a model and dataset, check settings, then start GPU training.
+- **简体中文** · 在右上角切换为简体中文。选择模型和数据集，检查设置后开始 GPU 训练。
+- **日本語** · 右上のメニューで日本語を選び、モデルとデータを指定して設定を確認し、GPU 学習を開始します。
+
+오른쪽 패널에서 완료한 스텝, 현재 에포크와 손실값을 확인할 수 있습니다. 그래프는 최근 150스텝의 학습 손실을 표시합니다.
 
 ## 설치와 실행
 
@@ -51,6 +61,8 @@ messages는 모델의 대화 템플릿이 필요합니다. 사용자와 어시�
 `local/`에는 로컬 설정과 경로, `runs/`에는 학습 결과, 로그, 설정이 들어갑니다. Git은 배포용 파일 이름만 허용합니다. 새 소스 파일 추가 시 .gitignore에 이름을 등록하세요. 공유 전 `git ls-files`로 목록을 확인하세요. 작업 폴더에는 모델 경로 등 개인 정보가 있을 수 있으므로 통째로 공유하지 마세요.
 
 ## 개발자 테스트
+
+`python test_ui.py`로 네 언어의 모드 전환과 진행 표시를 확인할 수 있습니다. 학습은 시작하지 않습니다.
 
 테스트는 임시 폴더에 작은 무작위 모델과 합성 데이터를 만들어 학습, 저장, 재로딩, 추가 학습 후 가중치 변화를 확인합니다. GPU 테스트는 PyTorch 할당량을 VRAM의 4%로 제한합니다. 일반 학습에는 이 제한이 없습니다.
 
