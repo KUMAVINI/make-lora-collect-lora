@@ -14,7 +14,7 @@ def test_ui():
     for values in i18n.MESSAGES.values():
         assert len(values) == len(i18n.LANGS) and all(values)
         assert len({v.count("{}") for v in values}) == 1
-    for name in ("app", "project", "train", "anima"):
+    for name in ("app", "project", "train", "anima", "models"):
         tree = ast.parse(Path(__file__).with_name(name + ".py").read_text("utf8"))
         for call in ast.walk(tree):
             if isinstance(call, ast.Call) and getattr(call.func, "id", "") == "tr":
@@ -34,6 +34,19 @@ def test_ui():
                     assert r.start_btn["text"].startswith(i18n.tr("start"))
                     assert r.length["text"] == i18n.tr("length" if mode == "llm" else "size")
                     assert r.tabs[mode]["fg"] == app.MINT
+                    if mode == "llm":
+                        before = r.vars["model"].get()
+                        r.hub()
+                        r.update_idletasks()
+                        r.grab_current().destroy()
+                        assert r.vars["model"].get() == before
+                    r.vars["rank"].set("19")
+                    r.toggle()
+                    r.update_idletasks()
+                    assert r.advanced and r.extras.winfo_manager() == "pack"
+                    r.toggle()
+                    assert not r.advanced and r.vars["rank"].get() == "19"
+                    assert not r.extras.winfo_manager()
                     r.vars["name"].set(mode + " Alpha")
                     assert r.start_btn.winfo_reqwidth() + r.check_btn.winfo_reqwidth() < 420
                 r.aux_settings()

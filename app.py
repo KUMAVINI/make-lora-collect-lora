@@ -1,15 +1,16 @@
 """MLCL desktop application. Uses only Python's standard library."""
 
-from datetime import datetime
-import i18n
-from i18n import tr
 import os
 import queue
 import subprocess
 import threading
 import tkinter as tk
-from tkinter import ttk, filedialog, messagebox
+from datetime import datetime
+from tkinter import filedialog, messagebox, ttk
 
+import i18n
+import models
+from i18n import tr
 from project import DEFAULTS, LOCAL, MODES, ROOT, RUNS, engine, read, save, validate
 
 BG, PANEL, INK, DIM, MINT, FIELD = "#10151e", "#192230", "#edf3fa", "#abbad0", "#75e0c0", "#0e1723"
@@ -30,6 +31,9 @@ class App(tk.Tk):
         self.minsize(870, 620)
         self.settings = read(SETTINGS) if SETTINGS.exists() else {}
         i18n.select(self.settings.get("language"))
+        self.advanced = self.settings.get("advanced", False)
+        self.hardware = models.gpu()
+        self.model_size = 0
         self.mode = "llm"
         self.vars = {
             k: (tk.BooleanVar() if isinstance(v, bool) else tk.StringVar()) for k, v in DEFAULTS.items()
@@ -126,12 +130,45 @@ class App(tk.Tk):
         window = self.scroll.create_window(0, 0, window=left, anchor="nw")
         left.bind("<Configure>", lambda e: self.scroll.configure(scrollregion=self.scroll.bbox("all")))
         self.scroll.bind("<Configure>", lambda e: self.scroll.itemconfigure(window, width=e.width))
-        self.label(left, "01    " + tr("project"), 12, MINT, True).pack(anchor="w", pady=(0, 6))
-        for key in ("name", "model", "data", "adapter"):
-            self.row(left, tr(key), key, key != "name")
+
+        def section(n, title):
+            row = tk.Frame(left, bg=PANEL)
+            row.pack(fill="x", pady=(6, 6))
+            self.label(row, "  " + n + "  ", 10, MINT, True).pack(side="left")
+            row.winfo_children()[0].config(bg="#224039", pady=3)
+            self.label(row, "  " + title, 12, INK, True).pack(side="left")
+            return row
+
+        first = section("01", tr("choice"))
+        if self.mode == "llm":
+            self.hub_btn = self.button(first, tr("openhub") + "   ↗", self.hub)
+            self.hub_btn.configure(pady=4, fg="#ffce87")
+            self.hub_btn.pack(side="right")
+        self.row(left, tr("model"), "model", True)
+        if self.mode == "llm":
+            downloaded = sorted((LOCAL / "models").glob("*/config.json"))
+            if downloaded:
+                select = tk.Menubutton(
+                    left,
+                    text=tr("downloaded") + "  ▾",
+                    bg=PANEL,
+                    fg=MINT,
+                    activebackground=FIELD,
+                    activeforeground=MINT,
+                    cursor="hand2",
+                )
+                menu = tk.Menu(select, tearoff=False)
+                for cfg in downloaded:
+                    menu.add_command(label=cfg.parent.name, command=lambda d=cfg.parent: self.choose(str(d)))
+                select.configure(menu=menu)
+                select.pack(anchor="e")
+        self.model_info = self.label(left, "", 9, DIM)
+        self.model_info.pack(fill="x", pady=(2, 6))
+        tk.Frame(left, bg="#304055", height=1).pack(fill="x", pady=6)
+        section("02", tr("source"))
+        self.row(left, tr("data"), "data", True)
         self.hint = self.label(left, "", 9, DIM)
-        self.hint.configure(justify="left")
-        self.hint.pack(fill="x", pady=6)
+        self.hint.pack(fill="x", pady=3)
         self.special = tk.Frame(left, bg=PANEL)
         self.special.pack(fill="x")
         self.nf = tk.Checkbutton(
@@ -147,8 +184,26 @@ class App(tk.Tk):
         self.cap = self.row(self.special, tr("caption"), "caption")
         self.aux = self.button(self.special, tr("aux") + "   /   Qwen3 + VAE", self.aux_settings)
         tk.Frame(left, bg="#304055", height=1).pack(fill="x", pady=12)
-        self.label(left, "02    " + tr("settings"), 12, MINT, True).pack(anchor="w")
-        grid = tk.Frame(left, bg=PANEL)
+        third = section("03", tr("review"))
+        self.choices = []
+        for advanced, key in [(True, "expert"), (False, "easy")]:
+            b = self.button(
+                third, tr(key), lambda flag=advanced: self.toggle() if flag != self.advanced else None
+            )
+            b.configure(pady=4, padx=10)
+            b.pack(side="right", padx=(3, 0))
+            self.choices.append((advanced, b))
+        self.row(left, tr("name"), "name")
+        self.hardware_card = tk.Frame(left, bg="#152b30", padx=10, pady=8)
+        self.hardware_card.pack(fill="x", pady=(5, 2))
+        self.gpu_label = self.label(self.hardware_card, "", 10, MINT, True)
+        self.summary = self.label(self.hardware_card, "", 9, INK)
+        self.note = self.label(self.hardware_card, "", 9, DIM)
+        self.extras = tk.Frame(left, bg=PANEL)
+        self.row(self.extras, tr("adapter"), "adapter", True)
+        self.preset_btn = self.button(self.extras, tr("auto"), self.apply_preset)
+        self.preset_btn.pack(anchor="e", pady=3)
+        grid = tk.Frame(self.extras, bg=PANEL)
         grid.pack(fill="x", pady=6)
         grid.columnconfigure((0, 1, 2), weight=1, uniform="third")
         for i, key in enumerate(("rank", "lr", "epochs", "length", "accum", "limit", "interval")):
@@ -163,8 +218,10 @@ class App(tk.Tk):
         zero.configure(justify="left")
         zero.grid(row=2, column=1, columnspan=2, sticky="ew", padx=5)
         grid.bind("<Configure>", lambda e: zero.configure(wraplength=max(100, e.width * 2 // 3 - 18)))
-        self.hint.bind("<Configure>", lambda e: self.hint.configure(wraplength=max(100, e.width - 4)))
-        self.label(right, "03    " + tr("progress"), 12, MINT, True).pack(anchor="w")
+        for widget in (self.note, self.summary, self.model_info, self.gpu_label, self.hint):
+            widget.configure(justify="left")
+            widget.bind("<Configure>", lambda e, w=widget: w.configure(wraplength=max(100, e.width - 8)))
+        self.label(right, "●   " + tr("progress"), 12, MINT, True).pack(anchor="w")
         line = tk.Frame(right, bg=PANEL)
         line.pack(fill="x", pady=(12, 6))
         self.percent = self.label(line, "0%", 20, INK, True)
@@ -267,7 +324,15 @@ class App(tk.Tk):
             label.config(text=value)
         self.plot()
         self.stop_btn.config(state="normal" if self.active and self.status != "stopping" else "disabled")
-        for btn in [self.start_btn, self.check_btn, self.restore_btn, *self.tabs.values()]:
+        if self.mode == "llm":
+            self.hub_btn.config(state="disabled" if self.active else "normal")
+        for btn in [
+            self.start_btn,
+            self.check_btn,
+            self.restore_btn,
+            *(b for _, b in self.choices),
+            *self.tabs.values(),
+        ]:
             btn.config(state="disabled" if self.active else "normal")
 
     def label(self, parent, text, size=10, color=INK, bold=False):
@@ -318,16 +383,18 @@ class App(tk.Tk):
         label.pack(side="left")
         if browse:
             for is_file, text in [(False, tr("folder")), (True, tr("file"))]:
-                if key == "model" and (
-                    (self.mode == "llm" and is_file) or (self.mode == "anima" and not is_file)
-                ):
+                if key == "model" and (self.mode == "anima" and not is_file):
                     continue
                 if key == "adapter" and is_file:
                     text = tr("clear")
                 b = self.button(row, text, lambda f=is_file: self.pick(key, f))
                 b.configure(padx=6, pady=4)
                 b.pack(side="right", padx=(4, 0))
-        self.entry(row, key).pack(fill="x", expand=True, ipady=6)
+        field = self.entry(row, key)
+        field.pack(fill="x", expand=True, ipady=6)
+        if key == "model":
+            field.bind("<FocusOut>", lambda e: self.describe() if field.winfo_exists() else None)
+            field.bind("<Return>", lambda e: self.choose(self.vars["model"].get()))
         return row
 
     def aux_settings(self):
@@ -354,13 +421,228 @@ class App(tk.Tk):
             if key in ("model", "qwen", "vae")
             else ("*.jsonl *.txt" if self.mode == "llm" else "*.png *.jpg *.jpeg *.webp")
         )
+        if key == "model" and self.mode == "llm":
+            mask = "*.safetensors *.json *.gguf *.strata"
         path = (
             filedialog.askopenfilename(filetypes=[(tr("supported"), mask)])
             if is_file
             else filedialog.askdirectory()
         )
         if path:
-            self.vars[key].set(path)
+            if key == "model":
+                self.choose(path)
+            else:
+                self.vars[key].set(path)
+
+    def choose(self, path):
+        if self.active:
+            return
+        try:
+            mode, folder, _label, _size = models.inspect_model(path, self.mode)
+        except Exception as e:  # noqa: BLE001 - report failures at the UI boundary
+            self.vars["model"].set(path)
+            self.describe()
+            messagebox.showerror(tr("model"), str(e))
+            return
+        if mode != self.mode:
+            self.switch(mode)
+        self.vars["model"].set(str(folder))
+        self.describe()
+        self.remember()
+
+    def describe(self):
+        path = self.vars["model"].get()
+        self.model_size = 0
+        info = (
+            tr("llm_tip")
+            if self.mode == "llm"
+            else tr("hint_" + ("anima" if self.mode == "anima" else "image"))
+        )
+        color = DIM
+        if path.strip():
+            try:
+                mode, folder, label, size = models.inspect_model(path, self.mode)
+                self.model_size = size
+                info = label + "    /    " + folder.name + (f"    ·    {size:.1f} GiB" if size else "")
+                color = MINT if mode == self.mode else "#ffc887"
+            except Exception as e:  # noqa: BLE001 - report failures at the UI boundary
+                info = str(e)
+                color = "#ffc887"
+        self.model_info.configure(text=info, fg=color)
+        self.preview()
+
+    def preset(self):
+        return models.recommend(self.mode, self.hardware[1], self.model_size)
+
+    def apply_preset(self):
+        for key, value in self.preset().items():
+            self.vars[key].set(value)
+        self.preview()
+
+    def preview(self):
+        name, total, free = self.hardware
+        cfg = self.preset()
+        preset = tr(
+            "summary",
+            tr("length" if self.mode == "llm" else "size"),
+            cfg["length"],
+            cfg["rank"],
+            cfg["epochs"],
+            cfg["lr"],
+        )
+        if self.mode == "llm":
+            preset = "NF4   ·   " + preset
+        self.summary.config(text=preset)
+        warn = ""
+        if total and self.mode == "llm" and self.model_size > total * 2:
+            warn = tr("big")
+        elif total and free < min(4, total * 0.4):
+            warn = tr("low")
+        self.warning = warn
+        self.gpu_label.config(
+            text=(f"{name}   ·   {tr('vram')} {free:.1f} / {total:.1f} GiB" if total else name)
+        )
+        self.note.config(
+            text=warn or ("" if self.advanced else tr("simple_tip")), fg="#ffc887" if warn else DIM
+        )
+
+    def toggle(self):
+        if self.active:
+            return
+        self.advanced = not self.advanced
+        self.settings["advanced"] = self.advanced
+        self.remember()
+        self.refresh()
+
+    def hub(self):
+        if self.active:
+            return
+        win = tk.Toplevel(self)
+        win.title("Hugging Face   /   " + tr("openhub"))
+        win.transient(self)
+        win.config(bg=PANEL, padx=18, pady=16)
+        win.geometry("680x475")
+        win.grab_set()
+        self.label(win, "Hugging Face    /    LLM", 14, MINT, True).pack(anchor="w")
+        top = tk.Frame(win, bg=PANEL)
+        top.pack(fill="x", pady=10)
+        query = tk.StringVar(value="Qwen3")
+        entry = self.entry(top, "model")
+        entry.configure(textvariable=query)
+        entry.pack(side="left", expand=True, fill="x", ipady=7)
+        results = tk.Listbox(
+            win,
+            bg=FIELD,
+            fg=INK,
+            selectbackground="#245950",
+            selectforeground=INK,
+            activestyle="none",
+            relief="flat",
+            exportselection=False,
+        )
+        results.pack(fill="both", expand=True)
+        note = self.label(win, tr("hubnote"), 9, DIM)
+        note.configure(wraplength=610, justify="left")
+        note.pack(fill="x", pady=8)
+        bar = ttk.Progressbar(win, maximum=100)
+        bar.pack(fill="x")
+        bottom = tk.Frame(win, bg=PANEL)
+        bottom.pack(fill="x", pady=(10, 0))
+        events = queue.Queue()
+        stop = threading.Event()
+        tasks = []
+
+        def run(kind, fn, *args):
+            if tasks:
+                return
+            tasks.append(kind)
+            find.config(state="disabled")
+            get.config(state="disabled")
+            note.config(text=tr("working"))
+            bar["value"] = 0
+
+            def task():
+                try:
+                    events.put((kind, fn(*args)))
+                except Exception as exc:  # noqa: BLE001 - forward worker errors to the UI
+                    events.put(("error", str(exc)))
+
+            threading.Thread(target=task, daemon=True).start()
+
+        def check():
+            if results.curselection():
+                run("plan", models.plan, results.get(results.curselection()[0]))
+
+        def close():
+            if tasks:
+                stop.set()
+                note.config(text=tr("stopping"))
+            else:
+                win.destroy()
+
+        def poll():
+            if not win.winfo_exists():
+                return
+            while not events.empty():
+                kind, value = events.get()
+                if kind == "progress":
+                    bar["value"] = value
+                    note.config(text=f"{value:.1f}%")
+                    continue
+                tasks.clear()
+                if stop.is_set():
+                    win.destroy()
+                    return
+                find.config(state="normal")
+                get.config(state="normal")
+                note.config(text=tr("hubnote"))
+                if kind == "error":
+                    messagebox.showerror("Hugging Face", value, parent=win)
+                elif kind == "search":
+                    results.delete(0, "end")
+                    for item in value:
+                        results.insert("end", item)
+                    if value:
+                        results.select_set(0)
+                    else:
+                        note.config(text=tr("emptyhub"))
+                elif kind == "plan":
+                    size = value[-1] / models.GIB
+                    question = tr("confirm", value[0], f"{size:.2f}")
+                    if self.hardware[1] and size > self.hardware[1] * 2:
+                        question += "\n\n" + tr("big")
+                    if messagebox.askyesno("Hugging Face", question, parent=win):
+                        run(
+                            "download",
+                            models.download,
+                            value,
+                            stop,
+                            lambda n, t: events.put(("progress", 100 * n / t)),
+                        )
+                elif kind == "download":
+                    win.destroy()
+                    self.choose(str(value))
+                    return
+            win.after(120, poll)
+
+        find = self.button(top, tr("find"), lambda: run("search", models.search, query.get()))
+        find.pack(side="right", padx=(8, 0))
+
+        def details():
+            if results.curselection():
+                import webbrowser
+
+                webbrowser.open(models.HUB + "/" + results.get(results.curselection()[0]))
+
+        self.button(bottom, "Hugging Face  ↗", details).pack(side="left", padx=(0, 6))
+        get = self.button(bottom, tr("get"), check, True)
+        get.pack(side="right")
+        self.button(bottom, tr("cancel"), close).pack(side="left")
+        entry.bind("<Return>", lambda e: find.invoke())
+        results.bind("<Double-Button-1>", lambda e: check())
+        win.protocol("WM_DELETE_WINDOW", close)
+        entry.focus_set()
+        poll()
 
     def remember(self):
         self.settings[self.mode] = {k: v.get() for k, v in self.vars.items()}
@@ -402,13 +684,31 @@ class App(tk.Tk):
         self.cap.pack_forget()
         self.aux.pack_forget()
         if llm:
-            self.nf.pack(anchor="w")
+            if self.advanced:
+                self.nf.pack(anchor="w")
         else:
             self.cap.pack(fill="x")
         self.length.configure(text=tr("length" if llm else "size"))
-        self.hint.configure(text=tr("hint_" + (mode if mode in ("llm", "anima") else "image")))
+        self.hint.configure(
+            text="UTF-8    /    TXT   ·   JSONL"
+            if llm
+            else tr("hint_anima" if mode == "anima" else "hint_image")
+        )
         if mode == "anima":
             self.aux.pack(fill="x", pady=2)
+        for advanced, b in self.choices:
+            selected = advanced == self.advanced
+            b.config(bg=MINT if selected else "#293649", fg=BG if selected else INK)
+        self.extras.pack_forget()
+        for w in (self.gpu_label, self.summary, self.note):
+            w.pack_forget()
+        self.gpu_label.pack(fill="x")
+        if self.advanced:
+            self.extras.pack(fill="x")
+        else:
+            self.summary.pack(fill="x", pady=(4, 0))
+        self.note.pack(fill="x")
+        self.describe()
         self.render_status()
 
     def write(self, line):
@@ -424,10 +724,20 @@ class App(tk.Tk):
             self.remember()
             if not engine(self.mode).is_file():
                 raise ValueError(tr("need"))
-            c, n = validate(dict(self.settings[self.mode], mode=self.mode))
+            self.hardware = models.gpu()
+            self.describe()
+            cfg = dict(self.settings[self.mode], mode=self.mode)
+            if cfg["model"].strip():
+                detected, folder, _, _ = models.inspect_model(cfg["model"], self.mode)
+                if detected != self.mode:
+                    raise ValueError(tr("wrong") if detected == "anima" else tr("unsupported"))
+                cfg["model"] = str(folder)
+            if not self.advanced:
+                cfg.update(self.preset(), adapter="")
+            c, n = validate(cfg)
             self.write(tr("checked", f"{n:,}", c["rank"], c["epochs"]))
             return c
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001 - report failures at the UI boundary
             messagebox.showerror(tr("check"), str(e))
 
     def start(self):
@@ -435,6 +745,8 @@ class App(tk.Tk):
             return
         c = self.check()
         if not c:
+            return
+        if self.warning and not messagebox.askyesno(tr("review"), self.warning + "\n\n" + tr("go")):
             return
         self.job = RUNS / (datetime.now().strftime("%Y%m%d-%H%M%S-%f_") + c["name"].strip())
         save(self.job / "job.json", c)
@@ -465,7 +777,7 @@ class App(tk.Tk):
                     log.flush()
                     self.messages.put(line)
                 code = p.wait()
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001 - report failures at the UI boundary
             self.messages.put(str(e))
         finally:
             self.messages.put(code)
@@ -525,6 +837,8 @@ class App(tk.Tk):
             if mode not in MODES:
                 raise ValueError(tr("unsupported"))
             self.remember()
+            self.advanced = True
+            self.settings["advanced"] = True
             self.settings[mode] = {k: v for k, v in c.items() if k in DEFAULTS}
             self.switch(mode, initial=True)
             self.job = source.parent

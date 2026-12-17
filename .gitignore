@@ -3,6 +3,8 @@
 !/.gitignore
 !/README.md
 !/app.py
+!/models.py
+!/test_models.py
 !/i18n.py
 !/translations.json
 !/test_ui.py
