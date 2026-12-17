@@ -6,9 +6,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent
 LOCAL = ROOT / "local"
 RUNS = ROOT / "runs"
-MODES = {"llm": "LLM · 소설 / 대화", "sdxl": "이미지 · SDXL", "sd15": "이미지 · SD 1.5"}
+MODES = {"llm": "LLM · 소설 / 대화", "sdxl": "이미지 · SDXL", "sd15": "이미지 · SD 1.5", "anima": "이미지 · ANIMA"}
 DEFAULTS = dict(name="my-lora", model="", data="", rank=8, epochs=1, lr=0.0001,
-                accum=4, length=512, limit=0, nf4=True, caption="", interval=100, adapter="")
+                accum=4, length=512, limit=0, nf4=True, caption="", interval=100, adapter="", qwen="", vae="")
 
 
 def save(path, data):
@@ -35,6 +35,22 @@ def files(c):
     suffixes = (".txt", ".jsonl") if c["mode"] == "llm" else (".png", ".jpeg", ".jpg", ".webp")
     items = [path] if path.is_file() else sorted(path.rglob("*"))
     return [f for f in items if f.is_file() and f.suffix.lower() in suffixes and f.stat().st_size]
+
+
+def header(path):
+    if path.suffix.lower() != ".safetensors" or not path.is_file():
+        raise ValueError("safetensors 파일을 선택하세요.")
+    with path.open("rb") as f:
+        length = int.from_bytes(f.read(8), "little")
+        if not 0 < length < 100_000_000:
+            raise ValueError("safetensors 헤더를 읽을 수 없습니다.")
+        return json.loads(f.read(length))
+
+
+def is_anima(keys):
+    return any(prefix + "blocks.0.self_attn.q_proj.weight" in keys and
+               prefix + "llm_adapter.embed.weight" in keys
+               for prefix in ("net.", "model.diffusion_model.", ""))
 
 
 def validate(c):
@@ -64,7 +80,20 @@ def validate(c):
     if mode == "llm":
         if not (m / "config.json").is_file() or not any(m.glob("*.safetensors")):
             raise ValueError("LLM은 config.json과 safetensors 가중치가 있는 Hugging Face 폴더가 필요합니다. GGUF는 지원하지 않습니다.")
+    elif mode == "anima":
+        if not (LOCAL / "sd_scripts/library/anima_utils.py").is_file():
+            raise ValueError("install.cmd에서 이미지 환경을 설치하세요.")
+        if not is_anima(header(m)):
+            raise ValueError("ANIMA DiT 기본 모델이 필요합니다. LoRA, SDXL은 사용할 수 없습니다.")
+        for key, label, marker in (("qwen", "Qwen3 0.6B", "embed_tokens.weight"),
+                                   ("vae", "Qwen Image VAE", "conv1.weight")):
+            aux = Path(c.get(key, ""))
+            if not aux.is_file() or not any(k.endswith(marker) for k in header(aux)):
+                raise ValueError(f"ANIMA 보조 모델에서 {label} 파일을 확인하세요.")
+            c[key] = str(aux.resolve())
     elif m.is_file():
+        if is_anima(header(m)):
+            raise ValueError("ANIMA 모델입니다. ANIMA 탭에서 학습하세요.")
         if m.suffix.lower() != ".safetensors":
             raise ValueError("이미지 모델 파일은 .safetensors만 지원합니다.")
         if not (LOCAL / mode / "model_index.json").exists():

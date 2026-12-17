@@ -5,6 +5,7 @@ Windows에서 로컬 모델과 데이터로 LoRA를 학습하는 한국어 데�
 | 모드 | 기본 모델 | 학습 대상 | 결과 |
 | --- | --- | --- | --- |
 | LLM | Hugging Face 형식의 로컬 모델 | 지원되는 언어 어텐션 레이어, 선택적 NF4 QLoRA | PEFT 어댑터 폴더 |
+| ANIMA | DiT safetensors + Qwen3 0.6B + Qwen Image VAE | DiT 셀프·크로스 어텐션 | kohya 형식의 lora.safetensors |
 | SDXL | SDXL 기본 구조의 Diffusers 폴더 또는 단일 safetensors | UNet 어텐션 | Diffusers 형식의 lora.safetensors |
 | SD 1.5 | SD 1.5 기본 구조의 Diffusers 폴더 또는 단일 safetensors | UNet 어텐션 | Diffusers 형식의 lora.safetensors |
 
@@ -28,6 +29,15 @@ messages는 모델의 대화 템플릿이 필요합니다. 사용자와 어시�
 
 **이미지**는 PNG, JPG, JPEG, WebP와 같은 이름의 UTF-8 TXT 캡션을 한 폴더에 둡니다. 예를 들어 `001.png`와 `001.txt`를 짝지으세요. 캡션 파일이 없거나 비어 있으면 기본 캡션을 사용합니다. 이미지는 중앙을 정사각형으로 잘라 크기를 맞춥니다. 잠재 표현과 캡션 임베딩을 시스템 메모리에 보관하므로 큰 데이터셋은 RAM 사용량을 확인하세요. 단일 파일은 해당 모델 계열의 표준 구조와 텍스트 인코더, VAE를 갖춰야 합니다.
 
+### ANIMA
+
+1. 이미지 환경을 설치합니다. 기존 MLCL 사용자도 이미지 환경을 업데이트하세요. 설치 시 [sd-scripts](https://github.com/kohya-ss/sd-scripts/tree/88ff6b5391e89822d0463df8769591273d0d28b1)의 모델 코드와 토크나이저를 받아 SHA-256을 확인합니다. 모델 가중치는 포함하지 않습니다.
+2. 이미지 · ANIMA 탭에서 기본 모델로 ANIMA DiT 단일 safetensors 파일을 선택합니다. 기본 모델 파일의 net. 및 model.diffusion_model. 접두사를 인식합니다.
+3. ANIMA 보조 모델 버튼으로 Qwen3 0.6B 텍스트 인코더와 Qwen Image VAE를 각각 safetensors 파일로 지정하세요. [ANIMA 모델 페이지](https://huggingface.co/circlestone-labs/Anima)에서 파일과 이용 조건을 확인할 수 있습니다.
+4. 이미지와 캡션을 지정하고 처음에는 해상도 512, 랭크 8, 최대 스텝 1로 확인하세요. T5와 Qwen3로 캡션을 처리하며 두 인코딩은 512토큰까지 사용합니다. Qwen3와 VAE를 해제한 뒤 DiT를 로드합니다. 학습에는 rectified flow와 그래디언트 체크포인팅을 사용합니다.
+
+기존 LoRA로는 MLCL ANIMA가 만든 같은 구조와 랭크의 결과 폴더를 사용하세요. 별도 추론 앱에서의 적용은 해당 앱의 ANIMA LoRA 지원 여부에 따라 달라집니다.
+
 ## 학습과 결과 관리
 
 - 랭크는 LoRA의 크기를, 에포크는 데이터 반복 횟수를 정합니다. 한 번에 한 샘플을 처리하고 누적 횟수만큼 그래디언트를 모아 가중치를 갱신합니다.
@@ -49,6 +59,7 @@ messages는 모델의 대화 템플릿이 필요합니다. 사용자와 어시�
 .\.venv-llm\Scripts\python.exe test_train.py llm --gpu --nf4
 .\.venv-image\Scripts\python.exe test_train.py sdxl --gpu
 .\.venv-image\Scripts\python.exe test_train.py sd15 --gpu
+.\.venv-image\Scripts\python.exe test_anima.py --gpu
 ```
 
 CPU 테스트는 --gpu와 --nf4를 모두 생략하세요. 이 테스트는 특정 대형 모델의 호환성이나 결과 품질을 보장하지 않습니다.

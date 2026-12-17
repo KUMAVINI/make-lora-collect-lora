@@ -3,6 +3,8 @@
 !/.gitignore
 !/README.md
 !/app.py
+!/anima.py
+!/test_anima.py
 !/project.py
 !/train.py
 !/test_train.py

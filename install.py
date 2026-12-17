@@ -10,7 +10,7 @@ def run(*args):
 
 
 def main():
-    opt = input("1. LLM    2. SDXL + SD 1.5    3. Both\n> ").strip()
+    opt = input("1. LLM    2. SDXL + SD 1.5 + ANIMA    3. Both\n> ").strip()
     if opt not in {"1", "2", "3"}:
         return
     tools = ROOT / ".tools"
@@ -33,9 +33,11 @@ def main():
         else:
             run(*pip, "torch==2.9.1", "torchvision==0.24.1", "--index-url", "https://download.pytorch.org/whl/cu128")
             run(*pip, "diffusers==0.37.1", "transformers==4.57.6", "peft==0.18.1",
-                "accelerate==1.16.0", "pillow", "safetensors", "sentencepiece", "protobuf")
-            for mode in ("sdxl", "sd15"):
+                "accelerate==1.16.0", "pillow", "safetensors", "sentencepiece", "protobuf",
+                "einops", "opencv-python-headless")
+            for mode in ("sdxl", "sd15", "anima"):
                 prepare(mode)
+            run(exe, "-c", "import anima")
         run(exe, "-c", "import torch, peft; print(torch.cuda.get_device_name(0))")
         config = LOCAL / "engines.json"
         if config.exists():

@@ -222,8 +222,12 @@ def train(path, *, cpu_test=False):
         raise FileExistsError("이미 완료된 작업입니다. 새 작업으로 시작하세요.")
     if stop.exists():
         raise InterruptedError
-    builder = language if c["mode"] == "llm" else images
-    model, n, loss, export = builder(c, stop)
+    if c["mode"] == "anima":
+        from anima import build
+        model, n, loss, export = build(c, stop, DEVICE, DTYPE)
+    else:
+        builder = language if c["mode"] == "llm" else images
+        model, n, loss, export = builder(c, stop)
     params = [p for p in model.parameters() if p.requires_grad]
     if not params or any(p.device.type != DEVICE for p in params):
         raise RuntimeError("LoRA 학습 가중치가 선택한 장치에 없습니다.")

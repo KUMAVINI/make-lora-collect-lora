@@ -20,7 +20,7 @@ class App(tk.Tk):
         self.title("MLCL   /   Make LoRA · Collect LoRA")
         self.configure(bg=BG)
         self.geometry("1040x760")
-        self.minsize(920, 720)
+        self.minsize(920, 740)
         self.option_add("*Font", "{Malgun Gothic} 10")
         style = ttk.Style(self)
         style.theme_use("clam")
@@ -66,6 +66,7 @@ class App(tk.Tk):
             variable=self.vars["nf4"], bg=PANEL, fg=INK, selectcolor=FIELD,
             activebackground=PANEL, activeforeground=MINT, highlightthickness=0)
         self.cap = self.row(self.special, "기본 캡션", "caption")
+        self.aux = self.button(self.special, "ANIMA 보조 모델  ·  Qwen3 / VAE 설정", self.aux_settings)
         self.label(left, "02    학습 설정", 12, MINT, True).pack(anchor="w", pady=(12, 4))
         grid = tk.Frame(left, bg=PANEL)
         grid.pack(fill="x")
@@ -130,6 +131,21 @@ class App(tk.Tk):
         self.entry(row, key).pack(fill="x", expand=True, ipady=6)
         return row
 
+    def aux_settings(self):
+        dialog = tk.Toplevel(self)
+        dialog.title("ANIMA 보조 모델")
+        dialog.configure(bg=PANEL, padx=15, pady=12)
+        dialog.transient(self)
+        dialog.grab_set()
+        dialog.geometry("680x185")
+        for key, title in (("qwen", "Qwen3 0.6B"), ("vae", "Qwen Image VAE")):
+            row = tk.Frame(dialog, bg=PANEL)
+            row.pack(fill="x", pady=5)
+            self.label(row, title, 10, DIM).pack(side="left", padx=5)
+            self.button(row, "파일", lambda k=key: self.pick(k, True)).pack(side="right")
+            self.entry(row, key).pack(fill="x", padx=8, ipady=5)
+        self.button(dialog, "닫기", dialog.destroy, True).pack(pady=6)
+
     def pick(self, key, is_file):
         if key == "adapter" and is_file:
             self.vars[key].set("")
@@ -137,7 +153,7 @@ class App(tk.Tk):
         if is_file and key == "model" and self.mode == "llm":
             messagebox.showinfo("LLM", "config.json과 가중치가 함께 있는 폴더를 선택하세요.")
             return
-        mask = "*.safetensors" if key == "model" else (
+        mask = "*.safetensors" if key in ("model", "qwen", "vae") else (
             "*.jsonl *.txt" if self.mode == "llm" else "*.png *.jpg *.jpeg *.webp")
         path = filedialog.askopenfilename(filetypes=[("지원 파일", mask)]) if is_file else filedialog.askdirectory()
         if path:
@@ -161,6 +177,7 @@ class App(tk.Tk):
         llm = mode == "llm"
         self.nf.pack_forget()
         self.cap.pack_forget()
+        self.aux.pack_forget()
         if llm:
             self.nf.pack(anchor="w")
         else:
@@ -168,9 +185,13 @@ class App(tk.Tk):
         self.length.configure(text="토큰 길이" if llm else "해상도")
         self.hint.configure(text="Hugging Face 모델 폴더  ·  UTF-8 TXT 또는 JSONL (text / messages)"
                             if llm else "Diffusers 폴더 또는 .safetensors  ·  이미지별 TXT가 없으면 기본 캡션 사용")
+        if mode == "anima":
+            self.aux.pack(fill="x", pady=2)
+            self.hint.configure(text="ANIMA DiT .safetensors  ·  이미지별 TXT 또는 기본 캡션")
         self.state.configure(text="CUDA 전용  ·  대기 중" if engine(mode).is_file() else "학습 환경 설치 필요")
         self.progress["value"] = 0
         self.write(MODES[mode] + "\n" + ("PEFT 어댑터 폴더로 저장합니다." if llm else
+                   "DiT LoRA · Qwen3 및 VAE는 동결합니다." if mode == "anima" else
                    "정사각형 중앙 크롭 · UNet LoRA를 safetensors로 저장합니다."))
 
     def write(self, line):
