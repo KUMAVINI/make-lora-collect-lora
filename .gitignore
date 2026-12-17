@@ -1,0 +1,12 @@
+# Only the public application files enter Git. Add new source names explicitly.
+*
+!/.gitignore
+!/README.md
+!/app.py
+!/project.py
+!/train.py
+!/test_train.py
+!/install.py
+!/prepare_image.py
+!/install.cmd
+!/start.cmd

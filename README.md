@@ -1,0 +1,54 @@
+# MLCL · Make LoRA, Collect LoRA
+
+Windows에서 로컬 모델과 데이터로 LoRA를 학습하는 한국어 데스크톱 앱입니다. LLM과 이미지 학습을 별도 Python 환경에서 실행합니다. 학습은 NVIDIA CUDA GPU에서 진행하며 GPU를 찾을 수 없으면 중단합니다.
+
+| 모드 | 기본 모델 | 학습 대상 | 결과 |
+| --- | --- | --- | --- |
+| LLM | Hugging Face 형식의 로컬 모델 | 지원되는 언어 어텐션 레이어, 선택적 NF4 QLoRA | PEFT 어댑터 폴더 |
+| SDXL | SDXL 기본 구조의 Diffusers 폴더 또는 단일 safetensors | UNet 어텐션 | Diffusers 형식의 lora.safetensors |
+| SD 1.5 | SD 1.5 기본 구조의 Diffusers 폴더 또는 단일 safetensors | UNet 어텐션 | Diffusers 형식의 lora.safetensors |
+
+## 설치와 실행
+
+1. Windows x64에 NVIDIA 드라이버와 Python 3.12 이상을 준비하세요. Python 설치 시 Tcl/Tk와 PATH 옵션을 포함하세요.
+2. `install.cmd`에서 1은 LLM, 2는 이미지, 3은 두 환경을 설치합니다. 최초 설치 시 인터넷이 필요합니다. 프로젝트 안에 uv와 Python 3.12 환경을 만들고 CUDA용 PyTorch를 설치합니다. 이미지 모드는 [SDXL](https://huggingface.co/stabilityai/stable-diffusion-xl-base-1.0)과 [SD 1.5](https://huggingface.co/stable-diffusion-v1-5/stable-diffusion-v1-5)의 설정과 토크나이저를 받습니다.
+3. `start.cmd`를 실행하고 모드와 기본 모델, 데이터 경로를 선택하세요. 모델 가중치는 직접 준비합니다. 학습 중 Hugging Face는 오프라인으로 동작합니다.
+4. 처음에는 최대 스텝을 1로 설정해 저장까지 확인하세요. 전체 학습은 최대 스텝을 0으로 바꿔 새 작업을 시작합니다. 설정 확인은 입력 경로와 값만 검사합니다. 실제 VRAM 사용량은 모델과 학습 설정에 따라 달라집니다.
+
+## 데이터 준비
+
+**LLM**은 config.json, 토크나이저, safetensors 가중치가 있는 폴더를 사용합니다. GGUF 및 원격 사용자 정의 코드가 필요한 모델은 지원하지 않습니다. q_proj, k_proj, v_proj, o_proj 또는 c_attn 구조가 필요합니다. 텍스트 파일 하나 또는 폴더 안의 UTF-8 TXT·JSONL을 사용합니다. JSONL은 한 줄에 아래 형식 중 하나를 넣습니다.
+
+```jsonl
+{"text":"학습할 문장입니다."}
+{"messages":[{"role":"user","content":"어떤 계절이야?"},{"role":"assistant","content":"가을이야."}]}
+```
+
+messages는 모델의 대화 템플릿이 필요합니다. 사용자와 어시스턴트 토큰 모두에 손실을 계산합니다. 긴 문서는 설정한 토큰 길이로 나눕니다. NF4는 기본 모델을 4비트로 읽고 LoRA 파라미터만 업데이트합니다.
+
+**이미지**는 PNG, JPG, JPEG, WebP와 같은 이름의 UTF-8 TXT 캡션을 한 폴더에 둡니다. 예를 들어 `001.png`와 `001.txt`를 짝지으세요. 캡션 파일이 없거나 비어 있으면 기본 캡션을 사용합니다. 이미지는 중앙을 정사각형으로 잘라 크기를 맞춥니다. 잠재 표현과 캡션 임베딩을 시스템 메모리에 보관하므로 큰 데이터셋은 RAM 사용량을 확인하세요. 단일 파일은 해당 모델 계열의 표준 구조와 텍스트 인코더, VAE를 갖춰야 합니다.
+
+## 학습과 결과 관리
+
+- 랭크는 LoRA의 크기를, 에포크는 데이터 반복 횟수를 정합니다. 한 번에 한 샘플을 처리하고 누적 횟수만큼 그래디언트를 모아 가중치를 갱신합니다.
+- 최대 스텝은 전체 에포크에서 실행할 업데이트 수의 상한입니다. 저장 간격은 업데이트 단위이며 0이면 중간 저장을 끕니다.
+- `runs/<작업별 폴더>/final`에 완료된 LoRA를 저장합니다. LLM은 adapter_config.json과 adapter_model.safetensors를 함께 사용합니다. 기본 모델은 별도입니다.
+- 저장 후 중지는 다음 처리 경계에서 적용됩니다. 완료된 업데이트가 있으면 partial 폴더에 저장합니다. 모델을 읽는 동안에는 시간이 걸릴 수 있습니다.
+- 이전 작업 불러오기는 job.json 설정을 복원합니다. 추가 학습은 기존 LoRA 항목에 같은 모델과 랭크로 만든 MLCL의 final, partial 또는 step 폴더를 지정합니다. 새 옵티마이저로 시작하며 결과는 새 폴더에 저장합니다.
+
+## 비공개 파일
+
+`local/`에는 로컬 설정과 경로, `runs/`에는 학습 결과, 로그, 설정이 들어갑니다. Git은 배포용 파일 이름만 허용합니다. 새 소스 파일 추가 시 .gitignore에 이름을 등록하세요. 공유 전 `git ls-files`로 목록을 확인하세요. 작업 폴더에는 모델 경로 등 개인 정보가 있을 수 있으므로 통째로 공유하지 마세요.
+
+## 개발자 테스트
+
+테스트는 임시 폴더에 작은 무작위 모델과 합성 데이터를 만들어 학습, 저장, 재로딩, 추가 학습 후 가중치 변화를 확인합니다. GPU 테스트는 PyTorch 할당량을 VRAM의 4%로 제한합니다. 일반 학습에는 이 제한이 없습니다.
+
+```powershell
+.\.venv-llm\Scripts\python.exe test_train.py llm --gpu
+.\.venv-llm\Scripts\python.exe test_train.py llm --gpu --nf4
+.\.venv-image\Scripts\python.exe test_train.py sdxl --gpu
+.\.venv-image\Scripts\python.exe test_train.py sd15 --gpu
+```
+
+CPU 테스트는 --gpu와 --nf4를 모두 생략하세요. 이 테스트는 특정 대형 모델의 호환성이나 결과 품질을 보장하지 않습니다.
