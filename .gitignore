@@ -22,3 +22,8 @@
 !/tests/test_ui.py
 !/tests/test_anima.py
 !/tests/test_train.py
+
+!/docs/
+!/docs/screenshots/
+!/docs/screenshots/llm-beginner.png
+!/docs/screenshots/anima-advanced.png

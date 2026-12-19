@@ -4,6 +4,20 @@ Windows에서 로컬 모델과 데이터로 LoRA를 학습하는 데스크톱 �
 
 [MIT License](LICENSE) · [Windows용 ZIP 다운로드](https://github.com/ggk1035/make-lora-collect-lora/archive/refs/heads/main.zip) · [설치와 실행](#설치와-실행) · [처음 학습하기](#처음-학습하기) · [데이터 준비](#데이터-준비) · [결과 확인](#학습과-결과-관리)
 
+## 실행 화면
+
+### Beginner · LLM 학습 준비
+
+기본 모델과 학습 자료를 고른 뒤 학습 용량, 범위, 반복 횟수를 선택합니다. 오른쪽에서 GPU 여유 메모리와 학습 계획을 확인할 수 있습니다.
+
+[![MLCL의 LLM Beginner 화면. 모델 선택, 학습 자료, 학습 범위와 GPU 상태](docs/screenshots/llm-beginner.png)](docs/screenshots/llm-beginner.png)
+
+### Advanced · ANIMA 이미지 학습
+
+ANIMA 탭에서 Qwen3와 VAE를 지정하고 랭크, 학습률, 해상도, 저장 간격을 직접 설정할 수 있습니다. 아래는 이미지 학습 환경을 설치하기 전의 화면입니다. **설치 필요**가 표시되면 설치 메뉴에서 2번 또는 3번을 선택하세요.
+
+[![MLCL의 ANIMA Advanced 화면. 보조 모델과 학습 세부 설정, 이미지 환경 설치 안내](docs/screenshots/anima-advanced.png)](docs/screenshots/anima-advanced.png)
+
 ## 어떤 모델을 선택해야 하나요?
 
 | 모드 | 기본 모델 | 학습 대상 | 결과 |
