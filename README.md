@@ -2,7 +2,7 @@
 
 Windows에서 로컬 모델과 데이터로 LoRA를 학습하는 데스크톱 앱입니다. LLM과 이미지 학습을 별도 Python 환경에서 실행합니다. 학습은 NVIDIA CUDA GPU에서 진행하며 GPU를 찾을 수 없으면 중단합니다.
 
-[Windows용 ZIP 다운로드](https://github.com/ggk1035/make-lora-collect-lora/archive/refs/heads/main.zip) · [설치와 실행](#설치와-실행) · [처음 학습하기](#처음-학습하기) · [데이터 준비](#데이터-준비) · [결과 확인](#학습과-결과-관리)
+[MIT License](LICENSE) · [Windows용 ZIP 다운로드](https://github.com/ggk1035/make-lora-collect-lora/archive/refs/heads/main.zip) · [설치와 실행](#설치와-실행) · [처음 학습하기](#처음-학습하기) · [데이터 준비](#데이터-준비) · [결과 확인](#학습과-결과-관리)
 
 ## 어떤 모델을 선택해야 하나요?
 
@@ -79,6 +79,10 @@ messages는 모델의 대화 템플릿이 필요합니다. 사용자와 어시�
 - `runs/<작업별 폴더>/final`에 완료된 LoRA를 저장합니다. LLM은 adapter_config.json과 adapter_model.safetensors를 함께 사용합니다. 기본 모델은 별도입니다.
 - 저장 후 중지는 다음 처리 경계에서 적용됩니다. 완료된 업데이트가 있으면 partial 폴더에 저장합니다. 모델을 읽는 동안에는 시간이 걸릴 수 있습니다.
 - 이전 작업 불러오기는 job.json 설정을 복원합니다. 추가 학습은 기존 LoRA 항목에 같은 모델과 랭크로 만든 MLCL의 final, partial 또는 step 폴더를 지정합니다. 새 옵티마이저로 시작하며 결과는 새 폴더에 저장합니다.
+
+## 라이선스
+
+MLCL의 자체 소스 코드는 [MIT 라이선스](LICENSE)로 배포합니다. 설치 과정에서 내려받는 외부 라이브러리와 모델에는 각 배포처의 라이선스와 이용 조건이 적용됩니다.
 
 ## 비공개 파일
 
