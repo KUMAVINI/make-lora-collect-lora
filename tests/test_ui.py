@@ -15,7 +15,7 @@ def test_ui():
         assert len(values) == len(i18n.LANGS) and all(values)
         assert len({v.count("{}") for v in values}) == 1
     for name in ("app", "project", "train", "anima", "models"):
-        tree = ast.parse(Path(__file__).with_name(name + ".py").read_text("utf8"))
+        tree = ast.parse((Path(__file__).resolve().parents[1] / (name + ".py")).read_text("utf8"))
         for call in ast.walk(tree):
             if isinstance(call, ast.Call) and getattr(call.func, "id", "") == "tr":
                 key = call.args[0]

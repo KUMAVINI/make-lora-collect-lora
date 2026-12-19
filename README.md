@@ -2,6 +2,10 @@
 
 Windows에서 로컬 모델과 데이터로 LoRA를 학습하는 데스크톱 앱입니다. LLM과 이미지 학습을 별도 Python 환경에서 실행합니다. 학습은 NVIDIA CUDA GPU에서 진행하며 GPU를 찾을 수 없으면 중단합니다.
 
+[Windows용 ZIP 다운로드](https://github.com/ggk1035/make-lora-collect-lora/archive/refs/heads/main.zip) · [설치와 실행](#설치와-실행) · [처음 학습하기](#처음-학습하기) · [데이터 준비](#데이터-준비) · [결과 확인](#학습과-결과-관리)
+
+## 어떤 모델을 선택해야 하나요?
+
 | 모드 | 기본 모델 | 학습 대상 | 결과 |
 | --- | --- | --- | --- |
 | LLM | Hugging Face 형식의 로컬 모델 | 지원되는 언어 어텐션 레이어, 선택적 NF4 QLoRA | PEFT 어댑터 폴더 |
@@ -20,6 +24,14 @@ Windows에서 로컬 모델과 데이터로 LoRA를 학습하는 데스크톱 �
 오른쪽 패널에서 완료한 스텝, 현재 에포크와 손실값을 확인할 수 있습니다. 그래프는 최근 150스텝의 학습 손실을 표시합니다.
 
 ## 설치와 실행
+
+ZIP을 쓰기 가능한 폴더에 풀고 **install.cmd**를 실행하세요. 설치가 끝나면 **start.cmd**나 바탕화면 바로가기로 시작합니다.
+
+| 설치 메뉴 | 선택하는 경우 |
+| --- | --- |
+| 1 · LLM | Qwen 등 언어 모델에 텍스트를 학습할 때 |
+| 2 · 이미지 | ANIMA, SDXL, SD 1.5에 이미지와 캡션을 학습할 때 |
+| 3 · Both | 텍스트와 이미지 학습 환경이 모두 필요할 때 |
 
 1. Windows x64에 NVIDIA 드라이버와 Python 3.12 이상을 준비하세요. Python 설치 시 Tcl/Tk와 PATH 옵션을 포함하세요.
 2. `install.cmd`에서 1은 LLM, 2는 이미지, 3은 두 환경을 설치합니다. 최초 설치 시 인터넷이 필요합니다. 프로젝트 안에 uv와 Python 3.12 환경을 만들고 CUDA용 PyTorch를 설치합니다. 이미지 모드는 [SDXL](https://huggingface.co/stabilityai/stable-diffusion-xl-base-1.0)과 [SD 1.5](https://huggingface.co/stable-diffusion-v1-5/stable-diffusion-v1-5)의 설정과 토크나이저를 받습니다.
@@ -74,16 +86,24 @@ messages는 모델의 대화 템플릿이 필요합니다. 사용자와 어시�
 
 ## 개발자 테스트
 
-`python test_ui.py`로 네 언어의 모드 전환과 진행 표시를 확인할 수 있습니다. 학습은 시작하지 않습니다.
+저장소 최상위 폴더에서 실행하세요. [tests/](tests/)에는 UI, 모델 검색, 학습 관련 테스트가 있습니다. 앱 사용을 위해 실행할 필요는 없습니다.
+
+모델 검색과 다운로드 파일 검사는 인터넷이나 GPU 없이 실행할 수 있습니다.
+
+~~~powershell
+python -m tests.test_models
+~~~
+
+`python -m tests.test_ui`로 네 언어의 모드 전환과 진행 표시를 확인할 수 있습니다. 학습은 시작하지 않습니다.
 
 테스트는 임시 폴더에 작은 무작위 모델과 합성 데이터를 만들어 학습, 저장, 재로딩, 추가 학습 후 가중치 변화를 확인합니다. GPU 테스트는 PyTorch 할당량을 VRAM의 4%로 제한합니다. 일반 학습에는 이 제한이 없습니다.
 
 ```powershell
-.\.venv-llm\Scripts\python.exe test_train.py llm --gpu
-.\.venv-llm\Scripts\python.exe test_train.py llm --gpu --nf4
-.\.venv-image\Scripts\python.exe test_train.py sdxl --gpu
-.\.venv-image\Scripts\python.exe test_train.py sd15 --gpu
-.\.venv-image\Scripts\python.exe test_anima.py --gpu
+.\.venv-llm\Scripts\python.exe -m tests.test_train llm --gpu
+.\.venv-llm\Scripts\python.exe -m tests.test_train llm --gpu --nf4
+.\.venv-image\Scripts\python.exe -m tests.test_train sdxl --gpu
+.\.venv-image\Scripts\python.exe -m tests.test_train sd15 --gpu
+.\.venv-image\Scripts\python.exe -m tests.test_anima --gpu
 ```
 
 CPU 테스트는 --gpu와 --nf4를 모두 생략하세요. 이 테스트는 특정 대형 모델의 호환성이나 결과 품질을 보장하지 않습니다.
